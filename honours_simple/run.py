@@ -9,11 +9,16 @@ Each scenario is run with seeds 1000..1029 for periods 0..120. A run is summaris
 over periods 91..120; the scenario summary is the mean and the 10th and 90th percentiles of
 those run means across the 30 seeds.
 
-Usage: python -m honours_simple.run --output <directory> [--allowance A] [--no-figures]
+Usage: python -m honours_simple.run --output <directory> [--allowance A] [--separation S]
+       [--no-figures]
 
 --allowance changes the per-period search allowance in all four scenarios (default 3, the
 recorded baseline). The allowance-4 sensitivity comparison is run with
 --allowance 4 --no-figures --output results/honours_simple_allowance4.
+
+--separation changes the per-period separation probability in all four scenarios (default
+0.03, the recorded baseline). The separation sensitivity runs use --separation 0.1 and 0.2
+with --no-figures --output results/honours_simple_separation010 (or ..._separation020).
 """
 
 import argparse
@@ -61,11 +66,16 @@ HATCHES = ["", "////", "xxxx", "...."]
 FOOTNOTE = "Illustrative parameters; bands/bars show 10th-90th percentile across 30 runs"
 
 
-def run_all_scenarios(allowance):
+def run_all_scenarios(allowance, separation):
     """One DataFrame holding every period of every run, with the scenario and seed up front."""
     runs = []
     for scenario_id, (label, cost_multiplier, jobs) in enumerate(SCENARIOS):
-        params = Params(cost_multiplier=cost_multiplier, jobs=jobs, allowance=allowance)
+        params = Params(
+            cost_multiplier=cost_multiplier,
+            jobs=jobs,
+            allowance=allowance,
+            separation_prob=separation,
+        )
         for seed in SEEDS:
             run = simulate(params, seed)
             identifiers = {
@@ -118,7 +128,7 @@ def git_output(*args):
     return result.stdout.strip()
 
 
-def write_manifest(path, allowance):
+def write_manifest(path, allowance, separation):
     manifest = {
         # orig_argv[0] is the launcher's target on Windows venvs, so name the real interpreter
         "command_line": " ".join([sys.executable, *sys.orig_argv[1:]]),
@@ -134,7 +144,12 @@ def write_manifest(path, allowance):
                 "scenario_id": scenario_id,
                 "label": label,
                 "params": dataclasses.asdict(
-                    Params(cost_multiplier=cost_multiplier, jobs=jobs, allowance=allowance)
+                    Params(
+                        cost_multiplier=cost_multiplier,
+                        jobs=jobs,
+                        allowance=allowance,
+                        separation_prob=separation,
+                    )
                 ),
             }
             for scenario_id, (label, cost_multiplier, jobs) in enumerate(SCENARIOS)
@@ -232,16 +247,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--output", type=Path, required=True, help="directory to write into")
     parser.add_argument("--allowance", type=float, default=Params().allowance)
+    parser.add_argument("--separation", type=float, default=Params().separation_prob)
     parser.add_argument("--no-figures", action="store_true")
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
 
-    periods = run_all_scenarios(args.allowance)
+    periods = run_all_scenarios(args.allowance, args.separation)
     run_summary = summarise_runs(periods)
     summary = summarise_scenarios(run_summary)
 
-    write_manifest(output / "manifest.json", args.allowance)
+    write_manifest(output / "manifest.json", args.allowance, args.separation)
     write_csv(periods, output / "periods.csv")
     write_csv(run_summary, output / "run_summary.csv")
     write_csv(summary, output / "summary.csv")
